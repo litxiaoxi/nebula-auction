@@ -1,0 +1,39 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: auction-gateway
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+    gateway:
+      discovery:
+        locator:
+          enabled: true # 开启从注册中心动态创建路由的功能
+      routes:
+        - id: auction-auth
+          uri: lb://auction-auth
+          predicates:
+            - Path=/auth/**
+        - id: auction-user
+          uri: lb://auction-user
+          predicates:
+            - Path=/user/**
+        - id: auction-product
+          uri: lb://auction-product
+          predicates:
+            - Path=/product/**
+        - id: auction-bid
+          uri: lb://auction-bid
+          predicates:
+            - Path=/bid/**
+        - id: auction-order
+          uri: lb://auction-order
+          predicates:
+            - Path=/order/**
+        - id: auction-notice
+          uri: lb://auction-notice
+          predicates:
+            - Path=/notice/**

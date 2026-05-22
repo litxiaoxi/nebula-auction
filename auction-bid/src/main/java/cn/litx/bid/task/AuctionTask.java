@@ -42,7 +42,7 @@ public class AuctionTask {
     /**
      * 每5秒检查一次已过期的竞拍商品
      */
-    @Scheduled(fixedDelay = 5000)
+    @Scheduled(fixedDelay = 1000)
     public void checkAuctionEnd() {
         log.info("开始检查竞拍结束商品...");
         

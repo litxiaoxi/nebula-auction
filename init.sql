@@ -133,8 +133,8 @@ CREATE TABLE IF NOT EXISTS `favorite` (
     KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB COMMENT='用户商品收藏表';
 
-INSERT INTO favorite (id, user_id, product_id, product_name, product_image, product_price, product_status) VALUES (1, 2, 3, '劳力士潜航者型手表', 'https://litx-auction.oss-cn-hangzhou.aliyuncs.com/b273c660-04bb-4da1-b80f-bca06779298f.jpg', 50000.00, 0);
-INSERT INTO favorite (id, user_id, product_id, product_name, product_image, product_price, product_status) VALUES (2, 2, 2, '明代青花瓷碗', 'https://litx-auction.oss-cn-hangzhou.aliyuncs.com/009d561f-70fb-4278-9a03-4f22a42a87cf.jpg', 1000.00, 1);
+# INSERT INTO favorite (id, user_id, product_id, product_name, product_image, product_price, product_status) VALUES (1, 2, 3, '劳力士潜航者型手表', 'https://litx-auction.oss-cn-hangzhou.aliyuncs.com/b273c660-04bb-4da1-b80f-bca06779298f.jpg', 50000.00, 0);
+# INSERT INTO favorite (id, user_id, product_id, product_name, product_image, product_price, product_status) VALUES (2, 2, 2, '明代青花瓷碗', 'https://litx-auction.oss-cn-hangzhou.aliyuncs.com/009d561f-70fb-4278-9a03-4f22a42a87cf.jpg', 1000.00, 1);
 
 -- 浏览记录表
 CREATE TABLE IF NOT EXISTS `browse_history` (

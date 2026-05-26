@@ -2,6 +2,8 @@ package cn.litx.auth.service;
 
 import cn.litx.auth.dto.LoginDTO;
 import cn.litx.auth.dto.RegisterDTO;
+import cn.litx.common.mq.LoginRecordMessage;
+import cn.litx.common.mq.MqConstants;
 import cn.litx.common.api.NoticeClient;
 import cn.litx.common.api.UserClient;
 import cn.litx.common.dto.EmailDTO;
@@ -12,6 +14,7 @@ import cn.litx.common.utils.PasswordUtil;
 import cn.litx.common.utils.Result;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +31,7 @@ public class AuthService {
     private final NoticeClient noticeClient;
     private final UserClient userClient;
     private final JwtUtil jwtUtil;
+    private final RabbitTemplate rabbitTemplate;
 
     private static final String CODE_PREFIX = "auth:code:";
 
@@ -110,7 +114,8 @@ public class AuthService {
             if (userAgent != null && userAgent.length() > 500) {
                 userAgent = userAgent.substring(0, 500);
             }
-            userClient.recordLogin(user.getId(), ip, userAgent);
+            rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_LOGIN_RECORD,
+                    new LoginRecordMessage(user.getId(), ip, userAgent));
         } catch (Exception ignored) {
         }
 

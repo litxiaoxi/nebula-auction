@@ -39,6 +39,7 @@
 | MyBatis Plus | 3.5.5 | ORM 持久层框架 |
 | MySQL | 8.0 | 关系型数据库 |
 | Redis | — | 验证码缓存 / Token 管理 |
+| RabbitMQ | 3.x | 异步消息队列（操作日志 / 统计更新 / 登录记录） |
 | JJWT | 0.12.3 | JWT Token 签发与校验 |
 | SpringDoc / Knife4j | 4.4.0 | API 文档生成 |
 | 阿里云 OSS | 3.17.4 | 图片上传存储 |
@@ -88,10 +89,11 @@
               ┌───────────┴───────────┐
               │        MySQL × 5      │
               │          Redis         │
+              │        RabbitMQ        │
               └───────────────────────┘
 ```
 
-8 个微服务模块 + 1 个前端项目，服务间通过 **OpenFeign** 远程调用，**Nacos** 注册发现，**Spring Cloud Gateway** 统一鉴权路由。
+8 个微服务模块 + 1 个前端项目，服务间通过 **OpenFeign** 远程调用，**Nacos** 注册发现，**Spring Cloud Gateway** 统一鉴权路由，**RabbitMQ** 异步解耦非关键链路。
 
 ---
 
@@ -171,6 +173,7 @@
 - **JDK 17+**
 - **MySQL 8.0+**
 - **Redis**（用于验证码缓存和 Token 管理）
+- **RabbitMQ 3.x**（用于异步消息解耦操作日志、统计更新、登录记录）
 - **Nacos 2.x**（注册与配置中心）
 - **Node.js 16+**（前端开发）
 - **Maven 3.8+**
@@ -245,7 +248,7 @@ npm run dev
 
 ```
 auction/
-├── auction-common/          # 公共模块（DTO / 工具类 / Feign 接口 / 全局异常处理）
+├── auction-common/          # 公共模块（DTO / 工具类 / Feign 接口 / MQ 消息体 / 全局异常处理）
 ├── auction-gateway/         # API 网关（路由转发 + JWT 鉴权 + 白名单）
 ├── auction-auth/            # 认证中心（登录 / 注册 / 验证码 / 忘记密码）
 ├── auction-user/            # 用户中心（信息管理 / 余额 / 充值）

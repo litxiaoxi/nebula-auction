@@ -1,9 +1,9 @@
 package cn.litx.order.service;
 
-import cn.litx.common.api.NoticeClient;
+import cn.litx.common.mq.NoticeMessage;
+import cn.litx.common.mq.MqConstants;
 import cn.litx.common.api.ProductClient;
 import cn.litx.common.api.UserClient;
-import cn.litx.common.dto.EmailDTO;
 import cn.litx.common.dto.ProductDTO;
 import cn.litx.common.dto.UserDTO;
 import cn.litx.common.utils.Result;
@@ -15,6 +15,7 @@ import cn.litx.order.dto.OrderAddressDTO;
 import cn.litx.order.mapper.AuctionOrderMapper;
 import cn.litx.order.vo.OrderVO;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -23,9 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -39,7 +38,7 @@ public class OrderService extends ServiceImpl<AuctionOrderMapper, AuctionOrder> 
     private UserClient userClient;
 
     @Autowired
-    private NoticeClient noticeClient;
+    private RabbitTemplate rabbitTemplate;
 
     /**
      * 生成订单 (竞拍成功后调用)
@@ -115,16 +114,19 @@ public class OrderService extends ServiceImpl<AuctionOrderMapper, AuctionOrder> 
         order.setPayTime(LocalDateTime.now());
         this.updateById(order);
 
-        // 4. 发送支付成功通知
+        // 4. 发送支付成功通知 (MQ异步)
         Result<UserDTO> userResult = userClient.getUserInfo(order.getBuyerId());
         if (userResult.getCode() == 200 && userResult.getData() != null) {
             UserDTO buyer = userResult.getData();
-            EmailDTO email = EmailDTO.builder()
-                    .to(buyer.getEmail())
-                    .subject("【订单支付成功】您的竞拍订单已支付")
-                    .content("尊敬的" + buyer.getNickname() + "，您的订单 " + order.getOrderSn() + " 已成功支付。支付金额：" + order.getPayAmount() + " 元，保证金 " + order.getDepositAmount() + " 元已退还至余额。我们将尽快为您安排发货。")
-                    .build();
-            noticeClient.sendEmail(email);
+            rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_NOTICE,
+                    NoticeMessage.builder()
+                            .userId(order.getBuyerId())
+                            .userEmail(buyer.getEmail())
+                            .title("【订单支付成功】您的竞拍订单已支付")
+                            .content("尊敬的" + buyer.getNickname() + "，您的订单 " + order.getOrderSn() + " 已成功支付。支付金额：" + order.getPayAmount() + " 元，保证金 " + order.getDepositAmount() + " 元已退还至余额。我们将尽快为您安排发货。")
+                            .type(NoticeType.SYSTEM.getCode())
+                            .isRead(IsRead.UNREAD.getCode())
+                            .build());
         }
 
         return Result.success();
@@ -173,20 +175,15 @@ public class OrderService extends ServiceImpl<AuctionOrderMapper, AuctionOrder> 
             String title = isFirstShip ? "【订单已发货】请注意查收" : "【物流信息更新】请注意查收";
             String content = "尊敬的" + buyer.getNickname() + "，您的订单 " + order.getOrderSn() + " " + (isFirstShip ? "已发货" : "物流信息已更新") + "，商品：" + productName + "，快递公司：" + carrier + "，快递单号：" + trackingNo + "。";
 
-            Map<String, Object> notification = new HashMap<>();
-            notification.put("userId", order.getBuyerId());
-            notification.put("title", title);
-            notification.put("content", content);
-            notification.put("type", NoticeType.SYSTEM.getCode());
-            notification.put("isRead", IsRead.UNREAD.getCode());
-            noticeClient.save(notification);
-
-            EmailDTO email = EmailDTO.builder()
-                    .to(buyer.getEmail())
-                    .subject(title)
-                    .content(content)
-                    .build();
-            noticeClient.sendEmail(email);
+            rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_NOTICE,
+                    NoticeMessage.builder()
+                            .userId(order.getBuyerId())
+                            .userEmail(buyer.getEmail())
+                            .title(title)
+                            .content(content)
+                            .type(NoticeType.SYSTEM.getCode())
+                            .isRead(IsRead.UNREAD.getCode())
+                            .build());
         }
         return Result.success();
     }

@@ -5,24 +5,23 @@ import cn.litx.bid.service.BidService;
 import cn.litx.common.enums.IsRead;
 import cn.litx.common.enums.NoticeType;
 import cn.litx.common.enums.ProductStatus;
-import cn.litx.common.api.NoticeClient;
+import cn.litx.common.mq.NoticeMessage;
+import cn.litx.common.mq.MqConstants;
 import cn.litx.common.api.OrderClient;
 import cn.litx.common.api.ProductClient;
 import cn.litx.common.api.UserClient;
-import cn.litx.common.dto.EmailDTO;
 import cn.litx.common.dto.ProductDTO;
 import cn.litx.common.dto.UserDTO;
 import cn.litx.common.utils.Result;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @Component
@@ -33,7 +32,7 @@ public class AuctionTask {
     @Autowired
     private BidService bidService;
     @Autowired
-    private NoticeClient noticeClient;
+    private RabbitTemplate rabbitTemplate;
     @Autowired
     private UserClient userClient;
     @Autowired
@@ -121,27 +120,22 @@ public class AuctionTask {
                                 }
                             });
 
-                    // 发送邮件通知
+                    // 发送通知 (MQ异步)
                     Result<UserDTO> userResult = userClient.getUserInfo(highestBid.getUserId());
                     if (userResult.getCode() == 200 && userResult.getData() != null) {
                         UserDTO buyer = userResult.getData();
                         String title = "【竞拍成功】订单已生成";
                         String content = "尊敬的" + buyer.getNickname() + "，恭喜您以 " + highestBid.getBidPrice() + " 元成功竞拍到商品：" + product.getName() + "。系统已为您生成订单，请尽快前往个人中心支付订单。";
 
-                        Map<String, Object> notification = new HashMap<>();
-                        notification.put("userId", highestBid.getUserId());
-                        notification.put("title", title);
-                        notification.put("content", content);
-                        notification.put("type", NoticeType.BID_WIN.getCode());
-                    notification.put("isRead", IsRead.UNREAD.getCode());
-                        noticeClient.save(notification);
-
-                        EmailDTO email = EmailDTO.builder()
-                                .to(buyer.getEmail())
-                                .subject("【竞拍成功】恭喜您获得商品")
-                                .content(content)
-                                .build();
-                        noticeClient.sendEmail(email);
+                        rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_NOTICE,
+                                NoticeMessage.builder()
+                                        .userId(highestBid.getUserId())
+                                        .userEmail(buyer.getEmail())
+                                        .title(title)
+                                        .content(content)
+                                        .type(NoticeType.BID_WIN.getCode())
+                                        .isRead(IsRead.UNREAD.getCode())
+                                        .build());
                     }
                     log.info("商品 {} 已成交，获胜者 ID: {}", product.getName(), highestBid.getUserId());
                 } else {

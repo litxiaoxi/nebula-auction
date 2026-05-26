@@ -2,7 +2,8 @@ package cn.litx.bid.controller;
 
 import cn.litx.bid.domain.BidRecord;
 import cn.litx.bid.service.BidService;
-import cn.litx.common.api.UserClient;
+import cn.litx.common.mq.MqConstants;
+import cn.litx.common.mq.OperationLogMessage;
 import cn.litx.common.utils.IPUtil;
 import cn.litx.common.utils.Result;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -10,6 +11,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,7 +25,7 @@ import java.util.List;
 public class BidController {
 
     private final BidService bidService;
-    private final UserClient userClient;
+    private final RabbitTemplate rabbitTemplate;
 
     @Autowired
     private HttpServletRequest request;
@@ -36,9 +38,10 @@ public class BidController {
         Result<Void> result = bidService.doBid(productId, userId, bidPrice);
         if (result.getCode() == 200) {
             try {
-                userClient.recordOperation(userId, "用户#" + userId, "竞拍出价",
-                        "对商品 #" + productId + " 出价 ¥" + bidPrice.toPlainString(),
-                        productId, "Product", IPUtil.getClientIP(request));
+                rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_OPERATION_LOG,
+                        new OperationLogMessage(userId, "用户#" + userId, "竞拍出价",
+                                "对商品 #" + productId + " 出价 ¥" + bidPrice.toPlainString(),
+                                productId, "Product", IPUtil.getClientIP(request)));
             } catch (Exception ignored) {
             }
         }

@@ -1,6 +1,7 @@
 package cn.litx.order.controller;
 
-import cn.litx.common.api.UserClient;
+import cn.litx.common.mq.MqConstants;
+import cn.litx.common.mq.OperationLogMessage;
 import cn.litx.common.utils.IPUtil;
 import cn.litx.common.utils.Result;
 import cn.litx.order.domain.AuctionOrder;
@@ -10,6 +11,7 @@ import cn.litx.order.vo.OrderVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -25,7 +27,7 @@ public class OrderController {
     private OrderService orderService;
 
     @Autowired
-    private UserClient userClient;
+    private RabbitTemplate rabbitTemplate;
 
     @Autowired
     private HttpServletRequest request;
@@ -48,8 +50,9 @@ public class OrderController {
         Result<Void> result = orderService.payOrder(id);
         if (result.getCode() == 200) {
             try {
-                userClient.recordOperation(userId, "用户#" + userId, "支付订单",
-                        "支付了订单 #" + id, id, "Order", IPUtil.getClientIP(request));
+                rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_OPERATION_LOG,
+                        new OperationLogMessage(userId, "用户#" + userId, "支付订单",
+                                "支付了订单 #" + id, id, "Order", IPUtil.getClientIP(request)));
             } catch (Exception ignored) {
             }
         }
@@ -76,8 +79,10 @@ public class OrderController {
             try {
                 String operatorIdStr = request.getHeader("userId");
                 Long operatorId = operatorIdStr != null ? Long.valueOf(operatorIdStr) : 0L;
-                userClient.recordOperation(operatorId, "管理员", "发货",
-                        "对订单 #" + id + " 发货 [" + carrier + " " + trackingNo + "]", id, "Order", IPUtil.getClientIP(request));
+                rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_OPERATION_LOG,
+                        new OperationLogMessage(operatorId, "管理员", "发货",
+                                "对订单 #" + id + " 发货 [" + carrier + " " + trackingNo + "]",
+                                id, "Order", IPUtil.getClientIP(request)));
             } catch (Exception ignored) {
             }
         }
@@ -98,8 +103,9 @@ public class OrderController {
         Result<Void> result = orderService.confirmReceipt(id, userId);
         if (result.getCode() == 200) {
             try {
-                userClient.recordOperation(userId, "用户#" + userId, "确认收货",
-                        "确认收货了订单 #" + id, id, "Order", IPUtil.getClientIP(request));
+                rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_OPERATION_LOG,
+                        new OperationLogMessage(userId, "用户#" + userId, "确认收货",
+                                "确认收货了订单 #" + id, id, "Order", IPUtil.getClientIP(request)));
             } catch (Exception ignored) {
             }
         }

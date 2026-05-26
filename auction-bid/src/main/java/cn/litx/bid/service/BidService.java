@@ -6,9 +6,12 @@ import cn.litx.common.api.ProductClient;
 import cn.litx.common.api.UserClient;
 import cn.litx.common.dto.ProductDTO;
 import cn.litx.common.dto.UserDTO;
+import cn.litx.common.mq.IncrementStatMessage;
+import cn.litx.common.mq.MqConstants;
 import cn.litx.common.utils.Result;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -29,6 +32,8 @@ public class BidService extends ServiceImpl<BidRecordMapper, BidRecord> {
     private UserClient userClient;
     @Autowired
     private StringRedisTemplate redisTemplate;
+    @Autowired
+    private RabbitTemplate rabbitTemplate;
 
     private static final String LOCK_PREFIX = "bid:lock:";
 
@@ -114,11 +119,13 @@ public class BidService extends ServiceImpl<BidRecordMapper, BidRecord> {
             // 6. 更新商品当前价
             productClient.updateCurrentPrice(productId, bidPrice);
 
-            // 7. 更新统计数据
+            // 7. 更新统计数据 (MQ异步)
             try {
-                productClient.incrementStat(productId, "bidCount", 1);
+                rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_INCREMENT_STAT,
+                        new IncrementStatMessage(productId, "bidCount", 1));
                 if (count == 0) {
-                    productClient.incrementStat(productId, "bidderCount", 1);
+                    rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_INCREMENT_STAT,
+                            new IncrementStatMessage(productId, "bidderCount", 1));
                 }
             } catch (Exception ignored) {
             }

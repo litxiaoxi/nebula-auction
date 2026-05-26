@@ -309,9 +309,11 @@ public class UserController {
         boolean existed = favoriteService.isFavorited(userId, productId);
         if (existed) {
             favoriteService.remove(userId, productId);
+            logOp(userId, "取消收藏", "取消收藏了商品「" + (productName != null ? productName : "#" + productId) + "」", productId, "Product");
             return Result.success(Map.of("favorited", false));
         } else {
             favoriteService.add(userId, productId, productName, productImage, productPrice, productStatus);
+            logOp(userId, "收藏商品", "收藏了商品「" + (productName != null ? productName : "#" + productId) + "」", productId, "Product");
             return Result.success(Map.of("favorited", true));
         }
     }
@@ -335,7 +337,12 @@ public class UserController {
     @DeleteMapping("/favorite/{productId}")
     public Result<Void> removeFavorite(@RequestHeader("userId") Long userId,
                                         @PathVariable("productId") Long productId) {
+        var fav = favoriteService.getOne(new LambdaQueryWrapper<Favorite>()
+                .eq(Favorite::getUserId, userId)
+                .eq(Favorite::getProductId, productId));
+        String name = fav != null ? fav.getProductName() : "#" + productId;
         favoriteService.remove(userId, productId);
+        logOp(userId, "取消收藏", "取消收藏了商品「" + name + "」", productId, "Product");
         return Result.success();
     }
 

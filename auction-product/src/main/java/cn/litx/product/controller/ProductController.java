@@ -1,6 +1,7 @@
 package cn.litx.product.controller;
 
-import cn.litx.common.api.UserClient;
+import cn.litx.common.mq.MqConstants;
+import cn.litx.common.mq.OperationLogMessage;
 import cn.litx.common.enums.ProductStatus;
 import cn.litx.common.utils.IPUtil;
 import cn.litx.common.utils.Result;
@@ -12,6 +13,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,7 +30,7 @@ public class ProductController {
 
     private final ProductService productService;
     private final OSSService ossService;
-    private final UserClient userClient;
+    private final RabbitTemplate rabbitTemplate;
 
     @Autowired
     private HttpServletRequest request;
@@ -169,7 +171,9 @@ public class ProductController {
         try {
             String operatorIdStr = request.getHeader("userId");
             Long operatorId = operatorIdStr != null ? Long.valueOf(operatorIdStr) : 0L;
-            userClient.recordOperation(operatorId, "管理员", operation, description, targetId, targetType, IPUtil.getClientIP(request));
+            rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_OPERATION_LOG,
+                    new OperationLogMessage(operatorId, "管理员", operation, description,
+                            targetId, targetType, IPUtil.getClientIP(request)));
         } catch (Exception ignored) {
         }
     }

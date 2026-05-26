@@ -19,6 +19,11 @@ spring:
     url: jdbc:mysql://127.0.0.1:3306/auction_product?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
     username: root
     password: changeme
+  rabbitmq:
+    host: 127.0.0.1
+    port: 5672
+    username: guest
+    password: guest
 
 mybatis-plus:
   type-enums-package: cn.litx.common.enums

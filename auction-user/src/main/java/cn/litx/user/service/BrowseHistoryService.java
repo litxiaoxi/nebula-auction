@@ -1,11 +1,13 @@
 package cn.litx.user.service;
 
-import cn.litx.common.api.ProductClient;
+import cn.litx.common.mq.IncrementStatMessage;
+import cn.litx.common.mq.MqConstants;
 import cn.litx.user.domain.BrowseHistory;
 import cn.litx.user.mapper.BrowseHistoryMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -17,7 +19,7 @@ import java.util.Map;
 public class BrowseHistoryService extends ServiceImpl<BrowseHistoryMapper, BrowseHistory> {
 
     @Autowired
-    private ProductClient productClient;
+    private RabbitTemplate rabbitTemplate;
 
     public void record(Long userId, Long productId, String productName, String productImage,
                        BigDecimal productPrice, Integer productStatus) {
@@ -32,7 +34,10 @@ public class BrowseHistoryService extends ServiceImpl<BrowseHistoryMapper, Brows
         h.setProductPrice(productPrice);
         h.setProductStatus(productStatus);
         this.save(h);
-        try { productClient.incrementStat(productId, "viewCount", 1); } catch (Exception ignored) {}
+        try {
+            rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_INCREMENT_STAT,
+                    new IncrementStatMessage(productId, "viewCount", 1));
+        } catch (Exception ignored) {}
     }
 
     public Map<String, Object> listByUserId(Long userId, int page, int pageSize) {

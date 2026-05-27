@@ -4,6 +4,7 @@ import cn.litx.common.enums.ProductStatus;
 import cn.litx.product.domain.Product;
 import cn.litx.product.mapper.ProductMapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.stereotype.Service;
@@ -83,39 +84,33 @@ public class ProductService extends ServiceImpl<ProductMapper, Product> {
     }
 
     public boolean updateEndTime(Long productId, Long endTimeMillis) {
-        Product product = this.getById(productId);
-        if (product == null) return false;
-
         LocalDateTime newEndTime = Instant.ofEpochMilli(endTimeMillis)
                 .atZone(ZoneId.systemDefault())
                 .toLocalDateTime();
 
-        if (product.getEndTime() == null || product.getEndTime().isBefore(newEndTime)) {
-            product.setEndTime(newEndTime);
-            return this.updateById(product);
-        }
-        return true;
+        LambdaUpdateWrapper<Product> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(Product::getId, productId)
+               .and(w -> w.isNull(Product::getEndTime).or().lt(Product::getEndTime, newEndTime))
+               .set(Product::getEndTime, newEndTime);
+
+        return this.update(wrapper);
     }
 
     public void incrementStat(Long productId, String field, Integer delta) {
-        Product product = this.getById(productId);
-        if (product == null || delta == null) return;
-        int d = delta;
+        if (productId == null || delta == null) return;
+
+        String column;
         switch (field) {
-            case "bidderCount":
-                product.setBidderCount((product.getBidderCount() == null ? 0 : product.getBidderCount()) + d);
-                break;
-            case "bidCount":
-                product.setBidCount((product.getBidCount() == null ? 0 : product.getBidCount()) + d);
-                break;
-            case "viewCount":
-                product.setViewCount((product.getViewCount() == null ? 0 : product.getViewCount()) + d);
-                break;
-            case "favoriteCount":
-                product.setFavoriteCount((product.getFavoriteCount() == null ? 0 : product.getFavoriteCount()) + d);
-                break;
+            case "bidderCount":  column = "bidder_count";  break;
+            case "bidCount":     column = "bid_count";     break;
+            case "viewCount":    column = "view_count";    break;
+            case "favoriteCount": column = "favorite_count"; break;
             default: return;
         }
-        this.updateById(product);
+
+        LambdaUpdateWrapper<Product> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(Product::getId, productId)
+               .setSql(column + " = COALESCE(" + column + ", 0) + " + delta);
+        this.update(wrapper);
     }
 }

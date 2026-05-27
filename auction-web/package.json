@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.1.0",
+    "@stomp/stompjs": "^7.3.0",
     "axios": "^1.3.4",
     "cropperjs": "^1.6.2",
     "element-china-area-data": "^6.1.0",

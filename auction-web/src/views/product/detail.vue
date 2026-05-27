@@ -332,6 +332,7 @@ import { getProductDetail, type ProductItem } from '@/api/product'
 import { doBid, listBidRecords, type BidRecordItem } from '@/api/bid'
 import { checkFavorite, toggleFavorite, recordBrowse } from '@/api/user'
 import { useUserStore } from '@/store/user'
+import { connectWebSocket, disconnectWebSocket } from '@/utils/websocket'
 
 const route = useRoute()
 const router = useRouter()
@@ -528,6 +529,81 @@ const refreshLiveData = async () => {
   }
 }
 
+const handleWsBidUpdate = (data: any) => {
+  if (!product.value) return
+
+  if (data.currentPrice != null) {
+    product.value.currentPrice = data.currentPrice
+  }
+  if (data.bidCount != null) {
+    product.value.bidCount = data.bidCount
+  }
+  if (data.bidderCount != null) {
+    product.value.bidderCount = data.bidderCount
+  }
+  if (data.newEndTime) {
+    product.value.endTime = data.newEndTime
+  }
+
+  if (data.bidId && data.userId && data.bidPrice && data.bidTime) {
+    const newRecord: BidRecordItem = {
+      id: data.bidId,
+      productId: product.value.id,
+      userId: data.userId,
+      bidPrice: data.bidPrice,
+      bidTime: data.bidTime,
+      nickname: '用户' + String(data.userId).slice(-4)
+    }
+    bidRecords.value.unshift(newRecord)
+  }
+
+  if (!bidDialog.value) {
+    const base = Number(data.currentPrice || product.value.currentPrice || 0)
+    const inc = Number(product.value.bidIncrement || 0)
+    bidPrice.value = Number((base + inc).toFixed(2))
+  }
+}
+
+const handleWsAuctionEnd = (data: any) => {
+  if (!product.value) return
+  if (data.status != null) {
+    product.value.status = data.status
+  }
+  if (data.finalPrice != null) {
+    product.value.currentPrice = data.finalPrice
+  }
+}
+
+const handleWsProductStats = (data: any) => {
+  if (!product.value) return
+  if (data.bidCount != null) product.value.bidCount = data.bidCount
+  if (data.bidderCount != null) product.value.bidderCount = data.bidderCount
+  if (data.viewCount != null) product.value.viewCount = data.viewCount
+  if (data.favoriteCount != null) product.value.favoriteCount = data.favoriteCount
+  if (data.currentPrice != null) product.value.currentPrice = data.currentPrice
+  if (data.endTime != null) product.value.endTime = data.endTime
+}
+
+const handleWsProductUpdate = (data: any) => {
+  if (!product.value) return
+  if (data.action === 'DELETE') {
+    router.replace('/')
+    return
+  }
+  if (data.name != null) product.value.name = data.name
+  if (data.categoryId != null) product.value.categoryId = data.categoryId
+  if (data.description !== undefined) product.value.description = data.description
+  if (data.images !== undefined) product.value.images = data.images
+  if (data.startPrice != null) product.value.startPrice = data.startPrice
+  if (data.currentPrice != null) product.value.currentPrice = data.currentPrice
+  if (data.deposit != null) product.value.deposit = data.deposit
+  if (data.bidIncrement != null) product.value.bidIncrement = data.bidIncrement
+  if (data.delaySeconds != null) product.value.delaySeconds = data.delaySeconds
+  if (data.startTime != null) product.value.startTime = data.startTime
+  if (data.endTime != null) product.value.endTime = data.endTime
+  if (data.status != null) product.value.status = data.status
+}
+
 const openBidDialog = async () => {
   if (!product.value) return
   if (!userStore.token && !localStorage.getItem('token')) {
@@ -641,12 +717,24 @@ onMounted(async () => {
   }, 1000)
   refreshTimer = window.setInterval(() => {
     refreshLiveData()
-  }, 1000)
+  }, 30000)
+
+  const id = Number(route.params.id)
+  if (id) {
+    connectWebSocket({
+      productId: id,
+      onBidUpdate: handleWsBidUpdate,
+      onAuctionEnd: handleWsAuctionEnd,
+      onProductStats: handleWsProductStats,
+      onProductUpdate: handleWsProductUpdate
+    })
+  }
 })
 
 onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
   if (refreshTimer) window.clearInterval(refreshTimer)
+  disconnectWebSocket()
 })
 </script>
 

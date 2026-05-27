@@ -9,18 +9,22 @@ import cn.litx.common.dto.UserDTO;
 import cn.litx.common.mq.IncrementStatMessage;
 import cn.litx.common.mq.MqConstants;
 import cn.litx.common.utils.Result;
+import cn.litx.common.ws.WebSocketMessage;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -34,6 +38,8 @@ public class BidService extends ServiceImpl<BidRecordMapper, BidRecord> {
     private StringRedisTemplate redisTemplate;
     @Autowired
     private RabbitTemplate rabbitTemplate;
+    @Autowired
+    private SimpMessagingTemplate messagingTemplate;
 
     private static final String LOCK_PREFIX = "bid:lock:";
 
@@ -132,12 +138,38 @@ public class BidService extends ServiceImpl<BidRecordMapper, BidRecord> {
 
             LocalDateTime endTime = product.getEndTime();
             int delaySeconds = product.getDelaySeconds() != null ? product.getDelaySeconds() : 120;
+            boolean delayed = false;
+            LocalDateTime newEndTime = endTime;
             if (endTime != null && !now.isBefore(endTime.minusSeconds(delaySeconds))) {
-                long endTimeMillis = now.plusSeconds(delaySeconds)
+                LocalDateTime delayNow = LocalDateTime.now();
+                newEndTime = delayNow.plusSeconds(delaySeconds);
+                long endTimeMillis = newEndTime
                         .atZone(ZoneId.systemDefault())
                         .toInstant()
                         .toEpochMilli();
                 productClient.updateEndTime(productId, endTimeMillis);
+                delayed = true;
+            }
+
+            try {
+                Map<String, Object> bidData = new HashMap<>();
+                bidData.put("bidId", record.getId());
+                bidData.put("userId", userId);
+                bidData.put("bidPrice", bidPrice);
+                bidData.put("bidTime", record.getBidTime().toString());
+                bidData.put("currentPrice", bidPrice);
+                bidData.put("bidCount", product.getBidCount() != null ? product.getBidCount() + 1 : 1);
+                bidData.put("bidderCount", product.getBidderCount() != null ? (count == 0 ? product.getBidderCount() + 1 : product.getBidderCount()) : 1);
+                if (delayed) {
+                    bidData.put("newEndTime", newEndTime.toString());
+                }
+
+                WebSocketMessage wsMsg = new WebSocketMessage();
+                wsMsg.setType(WebSocketMessage.TYPE_BID);
+                wsMsg.setProductId(productId);
+                wsMsg.setData(bidData);
+                messagingTemplate.convertAndSend("/topic/product/" + productId, wsMsg);
+            } catch (Exception ignored) {
             }
 
             return Result.success();

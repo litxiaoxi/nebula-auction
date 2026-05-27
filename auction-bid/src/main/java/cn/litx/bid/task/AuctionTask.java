@@ -13,15 +13,20 @@ import cn.litx.common.api.UserClient;
 import cn.litx.common.dto.ProductDTO;
 import cn.litx.common.dto.UserDTO;
 import cn.litx.common.utils.Result;
+import cn.litx.common.ws.WebSocketMessage;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -37,6 +42,12 @@ public class AuctionTask {
     private UserClient userClient;
     @Autowired
     private OrderClient orderClient;
+    @Autowired
+    private SimpMessagingTemplate messagingTemplate;
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    private static final String BID_LOCK_PREFIX = "bid:lock:";
 
     /**
      * 每5秒检查一次已过期的竞拍商品
@@ -55,7 +66,12 @@ public class AuctionTask {
         LocalDateTime now = LocalDateTime.now();
 
         for (ProductDTO product : products) {
-            // 2. 如果当前时间已超过结束时间
+            // 如果商品正在被出价（分布式锁存在），跳过，等待下次检查
+            String lockKey = BID_LOCK_PREFIX + product.getId();
+            if (Boolean.TRUE.equals(redisTemplate.hasKey(lockKey))) {
+                continue;
+            }
+
             if (now.isAfter(product.getEndTime())) {
                 log.info("商品竞拍结束: {}", product.getName());
                 
@@ -138,6 +154,7 @@ public class AuctionTask {
                                         .build());
                     }
                     log.info("商品 {} 已成交，获胜者 ID: {}", product.getName(), highestBid.getUserId());
+                    pushAuctionEnd(product.getId(), ProductStatus.SOLD.getCode(), highestBid.getUserId(), highestBid.getBidPrice());
                 } else {
                     // 无人出价，流拍
                     Result<Void> updateStatusResult = productClient.updateStatus(product.getId(), ProductStatus.UNSOLD.getCode());
@@ -149,8 +166,25 @@ public class AuctionTask {
                     // 无人出价，但可能有点击竞拍（已交保证金但未实际出价？不对，出价才会交保证金）
                     // 理论上这里 highestBid 为 null 说明没有任何人出价，也就没人交保证金
                     log.info("商品 {} 无人出价，已流拍", product.getName());
+                    pushAuctionEnd(product.getId(), ProductStatus.UNSOLD.getCode(), null, null);
                 }
             }
+        }
+    }
+
+    private void pushAuctionEnd(Long productId, int status, Long winnerId, java.math.BigDecimal finalPrice) {
+        try {
+            Map<String, Object> data = new HashMap<>();
+            data.put("status", status);
+            data.put("winnerId", winnerId);
+            data.put("finalPrice", finalPrice);
+
+            WebSocketMessage wsMsg = new WebSocketMessage();
+            wsMsg.setType(WebSocketMessage.TYPE_AUCTION_END);
+            wsMsg.setProductId(productId);
+            wsMsg.setData(data);
+            messagingTemplate.convertAndSend("/topic/product/" + productId, wsMsg);
+        } catch (Exception ignored) {
         }
     }
 }

@@ -58,7 +58,8 @@ public class AuthController {
     @PostMapping("/resetPassword")
     public Result<Void> resetPassword(@RequestParam("email") String email,
                                       @RequestParam("code") String code,
-                                      @RequestParam("newPassword") String newPassword) {
-        return authService.resetPassword(email, code, newPassword);
+                                      @RequestParam("newPassword") String newPassword,
+                                      @RequestParam(value = "captchaId", required = false) String captchaId) {
+        return authService.resetPassword(email, code, newPassword, captchaId);
     }
 }

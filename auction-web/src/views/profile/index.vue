@@ -9,7 +9,13 @@
         <div class="avatar-upload-mask" @click="triggerUpload">
           <el-icon :size="20"><Camera /></el-icon>
         </div>
-        <el-upload ref="uploadRef" :show-file-list="false" accept="image/*" :http-request="handleAvatarUpload" class="hidden-upload" />
+        <input
+          ref="fileInputRef"
+          type="file"
+          accept="image/*"
+          style="display:none"
+          @change="onFileSelected"
+        />
       </div>
       <div class="hero-info">
         <h2 class="hero-nickname">{{ userStore.userInfo?.nickname || '未设置昵称' }}</h2>
@@ -66,6 +72,19 @@
       </el-col>
     </el-row>
 
+    <!-- 裁剪对话框 -->
+    <el-dialog v-model="cropDialogVisible" title="裁剪头像" width="580px" align-center :close-on-click-modal="false">
+      <div class="crop-container">
+        <img ref="cropImageRef" class="crop-image" alt="" />
+      </div>
+      <template #footer>
+        <el-button @click="cancelCrop">取消</el-button>
+        <el-button type="primary" :loading="uploadingCrop" @click="confirmCrop">
+          确认裁剪
+        </el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="avatarPreviewVisible" title="头像预览" width="520px" align-center>
       <div class="preview-wrap">
         <img :src="avatarPreviewUrl" class="preview-img" />
@@ -75,8 +94,10 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
+import Cropper from 'cropperjs'
+import 'cropperjs/dist/cropper.css'
 import { updateUserInfo } from '@/api/user'
 import { uploadProductImage } from '@/api/product'
 import { useUserStore } from '@/store/user'
@@ -84,18 +105,99 @@ import { useUserStore } from '@/store/user'
 const userStore = useUserStore()
 
 const saving = ref(false)
+const uploadingCrop = ref(false)
 
 const form = reactive({
   nickname: '',
   avatar: ''
 })
 
-const uploadRef = ref()
+const fileInputRef = ref<HTMLInputElement>()
+const cropImageRef = ref<HTMLImageElement>()
 const avatarPreviewVisible = ref(false)
 const avatarPreviewUrl = ref('')
+const cropDialogVisible = ref(false)
+
+let cropper: Cropper | null = null
 
 const triggerUpload = () => {
-  uploadRef.value?.$el?.querySelector('input[type="file"]')?.click()
+  fileInputRef.value?.click()
+}
+
+const onFileSelected = (e: Event) => {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+
+  // 限制文件大小 5MB
+  if (file.size > 5 * 1024 * 1024) {
+    ElMessage.warning('图片大小不能超过 5MB')
+    input.value = ''
+    return
+  }
+
+  const reader = new FileReader()
+  reader.onload = () => {
+    cropDialogVisible.value = true
+    nextTick(() => {
+      if (cropImageRef.value && reader.result) {
+        cropImageRef.value.src = reader.result as string
+        cropper = new Cropper(cropImageRef.value, {
+          aspectRatio: 1,
+          viewMode: 1,
+          autoCropArea: 1,
+          movable: true,
+          zoomable: true,
+          rotatable: false,
+          scalable: false
+        })
+      }
+    })
+  }
+  reader.readAsDataURL(file)
+  input.value = ''
+}
+
+const cancelCrop = () => {
+  cropDialogVisible.value = false
+  if (cropper) {
+    cropper.destroy()
+    cropper = null
+  }
+}
+
+const confirmCrop = async () => {
+  if (!cropper) return
+  uploadingCrop.value = true
+  try {
+    const blob: Blob = await new Promise((resolve, reject) => {
+      const canvas = cropper!.getCroppedCanvas({ width: 200, height: 200 })
+      if (!canvas) {
+        reject(new Error('裁剪失败'))
+        return
+      }
+      canvas.toBlob((b) => {
+        if (b) resolve(b)
+        else reject(new Error('转换图片失败'))
+      }, 'image/jpeg', 0.9)
+    })
+
+    const file = new File([blob], 'avatar.jpg', { type: 'image/jpeg' })
+    const res: any = await uploadProductImage(file)
+    if (res.data) {
+      form.avatar = res.data
+      ElMessage.success('头像上传成功')
+    }
+  } catch (e) {
+    ElMessage.error('头像上传失败')
+  } finally {
+    uploadingCrop.value = false
+    cropDialogVisible.value = false
+    if (cropper) {
+      cropper.destroy()
+      cropper = null
+    }
+  }
 }
 
 const handleAvatarPreview = (file: any) => {
@@ -106,21 +208,6 @@ const handleAvatarPreview = (file: any) => {
 
 const handleAvatarRemove = () => {
   form.avatar = ''
-}
-
-const handleAvatarUpload = async (options: any) => {
-  try {
-    const file = options.file as File
-    const res: any = await uploadProductImage(file)
-    if (res.data) {
-      form.avatar = res.data
-      options.onSuccess(res)
-    } else {
-      options.onError(new Error('upload failed'))
-    }
-  } catch (e) {
-    options.onError(e)
-  }
 }
 
 const syncForm = () => {
@@ -357,6 +444,18 @@ onMounted(async () => {
   flex-shrink: 0;
   min-width: 110px;
   border-radius: 8px;
+}
+
+/* ===== 裁剪 ===== */
+.crop-container {
+  display: flex;
+  justify-content: center;
+  min-height: 320px;
+}
+
+.crop-image {
+  max-width: 100%;
+  max-height: 420px;
 }
 
 /* ===== 预览 ===== */

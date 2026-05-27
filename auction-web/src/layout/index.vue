@@ -296,6 +296,7 @@ import {
 } from '@element-plus/icons-vue'
 import { listNotices, deleteNotice, readNotice, type NotificationItem } from '@/api/notice'
 import { useUserStore } from '@/store/user'
+import { connectWebSocket, disconnectWebSocket } from '@/utils/websocket'
 
 const NOTICE_POLL_MS = 3000
 
@@ -403,6 +404,23 @@ const handleVisibilityChange = () => {
   }
 }
 
+const handleWsNotification = (data: any) => {
+  if (!data || !data.title) return
+
+  if (data.id && notices.value.some(n => n.id === data.id)) return
+
+  const newNotice: NotificationItem = {
+    id: data.id || Date.now(),
+    userId: data.userId,
+    title: data.title || '',
+    content: data.content || '',
+    type: data.type ?? 0,
+    isRead: data.isRead ?? 0,
+    createTime: data.createTime || new Date().toISOString()
+  }
+  notices.value.unshift(newNotice)
+}
+
 const refreshUserData = async () => {
   if (!userStore.userInfo) {
     await userStore.getUserInfo()
@@ -461,10 +479,19 @@ onMounted(async () => {
   window.addEventListener('focus', handleNoticesRefresh)
   document.addEventListener('visibilitychange', handleVisibilityChange)
   startNoticePolling()
+
+  const userId = userStore.userInfo?.id
+  if (userId) {
+    connectWebSocket({
+      userId,
+      onNotification: handleWsNotification
+    })
+  }
 })
 
 onBeforeUnmount(() => {
   stopNoticePolling()
+  disconnectWebSocket()
   window.removeEventListener('notices:refresh', handleNoticesRefresh)
   window.removeEventListener('focus', handleNoticesRefresh)
   document.removeEventListener('visibilitychange', handleVisibilityChange)

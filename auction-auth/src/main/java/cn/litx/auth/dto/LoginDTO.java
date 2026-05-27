@@ -14,4 +14,7 @@ public class LoginDTO {
     @NotBlank(message = "密码不能为空")
     @Schema(description = "密码", example = "123456")
     private String password;
+
+    @Schema(description = "滑块验证码标识", example = "a1b2c3d4e5f6")
+    private String captchaId;
 }

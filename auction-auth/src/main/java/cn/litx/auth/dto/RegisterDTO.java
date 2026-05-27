@@ -23,4 +23,7 @@ public class RegisterDTO {
 
     @Schema(description = "昵称", example = "拍卖小能手")
     private String nickname;
+
+    @Schema(description = "滑块验证码标识")
+    private String captchaId;
 }

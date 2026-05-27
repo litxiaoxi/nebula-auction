@@ -2,12 +2,14 @@ package cn.litx.product.controller;
 
 import cn.litx.common.mq.MqConstants;
 import cn.litx.common.mq.OperationLogMessage;
+import cn.litx.common.mq.ProductUpdateRelayMessage;
 import cn.litx.common.enums.ProductStatus;
 import cn.litx.common.utils.IPUtil;
 import cn.litx.common.utils.Result;
 import cn.litx.product.domain.Product;
 import cn.litx.product.service.OSSService;
 import cn.litx.product.service.ProductService;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -66,12 +68,9 @@ public class ProductController {
     @Operation(summary = "更新商品价格 (内部调用)")
     @PostMapping("/updatePrice")
     public Result<Void> updatePrice(@RequestParam("productId") Long productId, @RequestParam("price") BigDecimal price) {
-        Product product = productService.getById(productId);
-        if (product == null) {
-            return Result.error("商品不存在");
-        }
-        product.setCurrentPrice(price);
-        productService.updateById(product);
+        LambdaUpdateWrapper<Product> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(Product::getId, productId).set(Product::getCurrentPrice, price);
+        productService.update(wrapper);
         return Result.success();
     }
 
@@ -124,6 +123,7 @@ public class ProductController {
         product.setStatus(ProductStatus.fromCode(productService.calcStatus(product.getStartTime(), product.getEndTime())));
         productService.save(product);
         logOp("添加商品", "添加了商品 「" + product.getName() + "」", product.getId(), "Product");
+        sendProductUpdateRelay(product, "ADD");
         return Result.success();
     }
 
@@ -151,6 +151,10 @@ public class ProductController {
         }
         productService.updateById(product);
         logOp("修改商品", "修改了商品 「" + product.getName() + "」", product.getId(), "Product");
+        Product updated = productService.getById(product.getId());
+        if (updated != null) {
+            sendProductUpdateRelay(updated, "UPDATE");
+        }
         return Result.success();
     }
 
@@ -164,6 +168,9 @@ public class ProductController {
         String name = db != null ? db.getName() : "#" + id;
         productService.removeById(id);
         logOp("删除商品", "删除了商品 「" + name + "」", id, "Product");
+        Product deleteRelay = new Product();
+        deleteRelay.setId(id);
+        sendProductUpdateRelay(deleteRelay, "DELETE");
         return Result.success();
     }
 
@@ -174,6 +181,29 @@ public class ProductController {
             rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_OPERATION_LOG,
                     new OperationLogMessage(operatorId, "管理员", operation, description,
                             targetId, targetType, IPUtil.getClientIP(request)));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void sendProductUpdateRelay(Product product, String action) {
+        try {
+            ProductUpdateRelayMessage relay = new ProductUpdateRelayMessage();
+            relay.setAction(action);
+            relay.setProductId(product.getId());
+            relay.setName(product.getName());
+            relay.setCategoryId(product.getCategoryId());
+            relay.setDescription(product.getDescription());
+            relay.setImages(product.getImages());
+            relay.setStartPrice(product.getStartPrice());
+            relay.setCurrentPrice(product.getCurrentPrice());
+            relay.setDeposit(product.getDeposit());
+            relay.setBidIncrement(product.getBidIncrement());
+            relay.setDelaySeconds(product.getDelaySeconds());
+            relay.setStartTime(product.getStartTime());
+            relay.setEndTime(product.getEndTime());
+            relay.setStatus(product.getStatus() != null ? product.getStatus().getCode() : null);
+
+            rabbitTemplate.convertAndSend(MqConstants.TOPIC_EXCHANGE, MqConstants.ROUTING_PRODUCT_UPDATE_RELAY, relay);
         } catch (Exception ignored) {
         }
     }

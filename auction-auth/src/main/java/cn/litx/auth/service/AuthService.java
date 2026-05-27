@@ -32,6 +32,7 @@ public class AuthService {
     private final UserClient userClient;
     private final JwtUtil jwtUtil;
     private final RabbitTemplate rabbitTemplate;
+    private final CaptchaService captchaService;
 
     private static final String CODE_PREFIX = "auth:code:";
 
@@ -53,6 +54,11 @@ public class AuthService {
     }
 
     public Result<Void> register(RegisterDTO registerDTO) {
+        // 0. 校验滑块验证码
+        if (!captchaService.isCaptchaPassed(registerDTO.getCaptchaId())) {
+            return Result.error("请先完成滑块验证");
+        }
+
         // 1. 校验验证码
         String cacheCode = redisTemplate.opsForValue().get(CODE_PREFIX + registerDTO.getEmail());
         if (cacheCode == null || !cacheCode.equals(registerDTO.getCode())) {
@@ -62,19 +68,24 @@ public class AuthService {
         // 2. 调用用户服务注册
         UserDTO userDTO = UserDTO.builder()
                 .email(registerDTO.getEmail())
-                .password(registerDTO.getPassword()) // 实际应在用户服务加密
+                .password(registerDTO.getPassword())
                 .nickname(registerDTO.getNickname())
                 .build();
         
         Result<Void> result = userClient.register(userDTO);
         if (result.getCode() == 200) {
-            // 注册成功删除验证码
             redisTemplate.delete(CODE_PREFIX + registerDTO.getEmail());
+            captchaService.consumeCaptchaPass(registerDTO.getCaptchaId());
         }
         return result;
     }
 
     public Result<String> login(LoginDTO loginDTO, HttpServletRequest request) {
+        // 0. 校验滑块验证码
+        if (!captchaService.isCaptchaPassed(loginDTO.getCaptchaId())) {
+            return Result.error("请先完成滑块验证");
+        }
+
         // 1. 获取用户信息
         Result<UserDTO> result = userClient.getByEmail(loginDTO.getEmail());
         if (result.getCode() != 200 || result.getData() == null) {
@@ -100,6 +111,9 @@ public class AuthService {
         claims.put("role", user.getRole().getCode());
 
         String token = jwtUtil.createToken(claims);
+
+        // 消费验证码通过凭证，防止重放
+        captchaService.consumeCaptchaPass(loginDTO.getCaptchaId());
 
         // 5. 记录登录信息
         try {
@@ -154,7 +168,12 @@ public class AuthService {
         return updateResult;
     }
 
-    public Result<Void> resetPassword(String email, String code, String newPassword) {
+    public Result<Void> resetPassword(String email, String code, String newPassword, String captchaId) {
+        // 0. 校验滑块验证码
+        if (!captchaService.isCaptchaPassed(captchaId)) {
+            return Result.error("请先完成滑块验证");
+        }
+
         String cacheCode = redisTemplate.opsForValue().get(CODE_PREFIX + email);
         if (cacheCode == null || !cacheCode.equals(code)) {
             return Result.error("验证码错误或已过期");
@@ -169,6 +188,7 @@ public class AuthService {
         Result<Void> updateResult = userClient.updatePassword(user.getId(), newPassword);
         if (updateResult.getCode() == 200) {
             redisTemplate.delete(CODE_PREFIX + email);
+            captchaService.consumeCaptchaPass(captchaId);
         }
         return updateResult;
     }

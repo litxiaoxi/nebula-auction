@@ -41,12 +41,15 @@ public class AuthFilter implements GlobalFilter, Ordered {
 
     private static final List<String> EXCLUDE_PATHS = Arrays.asList(
             "/auth/code",
+            "/auth/captcha",
+            "/auth/captcha/verify",
             "/auth/register",
             "/auth/login",
             "/auth/resetPassword",
             "/product/list",
             "/product/category/list",
             "/bid/records",
+            "/bid/ws/**",
             "/v3/api-docs/**",
             "/swagger-ui/**",
             "/doc.html",
